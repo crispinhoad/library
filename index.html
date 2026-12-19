@@ -124,9 +124,14 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
 // Scanning
 async function startScan(elId, onCode){
   await stopScan();
-  scanner = new Html5Qrcode(elId, { formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13], verbose:false });
+  scanner = new Html5Qrcode(elId, { formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13], verbose:false, experimentalFeatures:{useBarCodeDetectorIfSupported:true} });
   try{
-    await scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260,height:140}}, code=>{
+    const cfg = {
+      fps:10,
+      qrbox:(w,h)=>({width:Math.floor(w*0.92), height:Math.floor(Math.min(h*0.6,220))}),
+      videoConstraints:{ facingMode:'environment', width:{ideal:1920}, height:{ideal:1080} }
+    };
+    await scanner.start({facingMode:'environment'}, cfg, code=>{
       const now = Date.now();
       if(code===lastCode && now-lastTime<4000) return;
       lastCode = code; lastTime = now;
