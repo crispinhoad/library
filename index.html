@@ -84,7 +84,7 @@ ul{padding-left:18px;margin:6px 0}
   <input id="s-newloc" placeholder="e.g. Loft, Box 3">
   <button class="btn alt" id="s-addloc">Add location</button>
 </section>
-<p style="color:var(--mute);font-size:13px;text-align:center;margin-top:30px">Version 3</p>
+<p style="color:var(--mute);font-size:13px;text-align:center;margin-top:30px">Version 4</p>
 </main>
 
 <script>
@@ -130,7 +130,7 @@ async function startScan(elId, onCode){
   try{
     const cfg = {
       fps:10,
-      qrbox:(w,h)=>({width:Math.floor(w*0.92), height:Math.floor(Math.min(h*0.6,220))}),
+      qrbox:(w,h)=>({width:Math.floor(w*0.5), height:Math.floor(Math.min(h*0.3,120))}),
       videoConstraints:{ facingMode:'environment', width:{ideal:1920}, height:{ideal:1080} }
     };
     await scanner.start({facingMode:'environment'}, cfg, code=>{
