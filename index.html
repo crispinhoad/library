@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Books">
+<title>Our books</title>
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{--bg:#eef1ee;--ink:#1d2a2f;--mute:#5d6b6e;--card:#fff;--line:#cfd7d2;--accent:#2f6b4f;--warn:#a23b2a}
+@media (prefers-color-scheme:dark){:root{--bg:#141b1d;--ink:#e6ece8;--mute:#93a29f;--card:#1e282a;--line:#33423f;--accent:#6fbf98;--warn:#e08a78}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:560px;margin:0 auto;padding:12px 14px 40px}
+h1{font:600 26px Georgia,'Iowan Old Style',serif;margin:6px 0 10px}
+nav{display:flex;gap:6px;margin-bottom:12px}
+nav button{flex:1;padding:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;font:inherit}
+nav button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}
+label{display:block;font-size:14px;color:var(--mute);margin:8px 0 2px}
+input,select{width:100%;padding:10px;font:inherit;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.btn{padding:11px 14px;border:0;border-radius:8px;background:var(--accent);color:#fff;font:inherit;margin:8px 6px 0 0}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+#reader{width:100%;border-radius:8px;overflow:hidden;background:#000;min-height:40px}
+.msg{padding:10px;border-radius:6px;margin:8px 0;border:1px solid var(--line)}
+.warn{border-color:var(--warn);color:var(--warn)}
+ul{padding-left:18px;margin:6px 0}
+.hide{display:none}
+.row{padding:8px 0;border-bottom:1px solid var(--line)}
+.row small{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Our books</h1>
+<nav role="tablist">
+  <button role="tab" data-t="add" aria-selected="true">Add</button>
+  <button role="tab" data-t="move" aria-selected="false">Move</button>
+  <button role="tab" data-t="lib" aria-selected="false">Library</button>
+  <button role="tab" data-t="set" aria-selected="false">Settings</button>
+</nav>
+<div id="status" class="msg hide"></div>
+
+<section id="t-add">
+  <div id="reader"></div>
+  <button class="btn" id="add-scan">Scan a barcode</button>
+  <button class="btn alt" id="add-stop">Stop camera</button>
+  <label for="manual">Or type the ISBN</label>
+  <input id="manual" inputmode="numeric" placeholder="978...">
+  <button class="btn alt" id="manual-go">Look up</button>
+  <div id="add-form" class="card hide">
+    <div id="dupe" class="msg warn hide"></div>
+    <label>Title</label><input id="f-title">
+    <label>Author</label><input id="f-author">
+    <label>Publisher</label><input id="f-pub">
+    <label>Year</label><input id="f-year">
+    <label>Location</label><select id="f-loc" class="locsel"></select>
+    <button class="btn" id="f-save">Save book</button>
+    <button class="btn alt" id="f-cancel">Cancel</button>
+  </div>
+</section>
+
+<section id="t-move" class="hide">
+  <label>Move scanned books to</label>
+  <select id="m-loc" class="locsel"></select>
+  <div id="reader2"></div>
+  <button class="btn" id="move-scan">Start scanning</button>
+  <button class="btn alt" id="move-stop">Stop</button>
+  <div class="card"><strong id="m-count">0 moved</strong><ul id="m-list"></ul></div>
+</section>
+
+<section id="t-lib" class="hide">
+  <input id="q" placeholder="Search title, author or location">
+  <div id="lib-list"></div>
+</section>
+
+<section id="t-set" class="hide">
+  <label>Apps Script web app URL</label><input id="s-url">
+  <label>Password (the TOKEN from your script)</label><input id="s-token" type="password">
+  <button class="btn" id="s-save">Save settings</button>
+  <h2 style="font:600 18px Georgia,serif;margin-top:22px">New location</h2>
+  <input id="s-newloc" placeholder="e.g. Loft, Box 3">
+  <button class="btn alt" id="s-addloc">Add location</button>
+</section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const store = { get:k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}}, set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}} };
+let books = [], locations = [], scanner = null, lastCode = '', lastTime = 0, pending = null;
+
+function say(text, bad){ const s=$('status'); s.textContent=text; s.className='msg'+(bad?' warn':''); }
+function clearSay(){ $('status').className='msg hide'; }
+
+async function api(body){
+  const url = store.get('url'), token = store.get('token');
+  if(!url || !token){ throw new Error('Add your web app URL and password in Settings first.'); }
+  const res = await fetch(url, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(Object.assign({token}, body)) });
+  const data = await res.json();
+  if(data.error) throw new Error(data.error);
+  return data;
+}
+
+async function refresh(){
+  const d = await api({action:'list'});
+  books = d.books; locations = d.locations;
+  document.querySelectorAll('.locsel').forEach(sel=>{
+    const keep = sel.value;
+    sel.innerHTML = locations.map(l=>`<option>${esc(l)}</option>`).join('');
+    if(keep) sel.value = keep;
+  });
+  renderLib();
+}
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+// Tabs
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  stopScan();
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected', x===b));
+  ['add','move','lib','set'].forEach(t=>$('t-'+t).classList.toggle('hide', t!==b.dataset.t));
+});
+
+// Scanning
+async function startScan(elId, onCode){
+  await stopScan();
+  scanner = new Html5Qrcode(elId, { formatsToSupport:[Html5QrcodeSupportedFormats.EAN_13], verbose:false });
+  try{
+    await scanner.start({facingMode:'environment'}, {fps:10, qrbox:{width:260,height:140}}, code=>{
+      const now = Date.now();
+      if(code===lastCode && now-lastTime<4000) return;
+      lastCode = code; lastTime = now;
+      onCode(code);
+    }, ()=>{});
+  }catch(e){ say('Camera would not start: '+e+'. Check camera permission for this site.', true); scanner=null; }
+}
+async function stopScan(){ if(scanner){ try{ await scanner.stop(); scanner.clear(); }catch(e){} scanner=null; } }
+
+// Add flow
+async function lookup(isbn){
+  try{
+    const r = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+    const j = await r.json(); const b = j['ISBN:'+isbn];
+    if(b) return { title:b.title||'', author:(b.authors||[]).map(a=>a.name).join(', '), publisher:(b.publishers||[]).map(p=>p.name).join(', '), year:(b.publish_date||'').match(/\d{4}/)?.[0]||'' };
+  }catch(e){}
+  try{
+    const r = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+    const j = await r.json(); const v = j.items && j.items[0] && j.items[0].volumeInfo;
+    if(v) return { title:v.title||'', author:(v.authors||[]).join(', '), publisher:v.publisher||'', year:(v.publishedDate||'').slice(0,4) };
+  }catch(e){}
+  return null;
+}
+async function handleAdd(isbn){
+  isbn = isbn.replace(/\D/g,'');
+  if(isbn.length!==13 && isbn.length!==10){ say('That does not look like an ISBN.', true); return; }
+  await stopScan(); clearSay();
+  pending = isbn;
+  const have = books.filter(b=>b.isbn===isbn);
+  $('dupe').className = have.length ? 'msg warn' : 'msg warn hide';
+  if(have.length) $('dupe').textContent = `You already have this: "${have[0].title}" in ${have[0].location}. Save only if this is a second copy.`;
+  say('Looking up '+isbn+'...');
+  const info = await lookup(isbn);
+  clearSay();
+  if(!info) say('No details found. Fill them in by hand.', true);
+  const i = info || {title:'',author:'',publisher:'',year:''};
+  $('f-title').value=i.title; $('f-author').value=i.author; $('f-pub').value=i.publisher; $('f-year').value=i.year;
+  $('add-form').classList.remove('hide');
+}
+$('add-scan').onclick = ()=>startScan('reader', handleAdd);
+$('add-stop').onclick = stopScan;
+$('manual-go').onclick = ()=>handleAdd($('manual').value);
+$('f-cancel').onclick = ()=>{ $('add-form').classList.add('hide'); pending=null; };
+$('f-save').onclick = async ()=>{
+  try{
+    await api({action:'add', isbn:pending, title:$('f-title').value, author:$('f-author').value, publisher:$('f-pub').value, year:$('f-year').value, location:$('f-loc').value});
+    say('Saved: '+$('f-title').value);
+    $('add-form').classList.add('hide'); $('manual').value=''; pending=null;
+    await refresh();
+  }catch(e){ say(e.message,true); }
+};
+
+// Move flow
+let movedCount = 0;
+async function handleMove(code){
+  const loc = $('m-loc').value;
+  if(!loc){ say('Pick a destination first.', true); return; }
+  const have = books.find(b=>b.isbn===code);
+  if(!have){ $('m-list').insertAdjacentHTML('afterbegin', `<li style="color:var(--warn)">${esc(code)}: not in catalogue, not moved</li>`); return; }
+  try{
+    const r = await api({action:'move', isbn:code, location:loc});
+    have.location = loc; movedCount++;
+    $('m-count').textContent = `${movedCount} moved to ${loc}`;
+    $('m-list').insertAdjacentHTML('afterbegin', `<li>${esc(have.title)}</li>`);
+  }catch(e){ say(e.message,true); }
+}
+$('move-scan').onclick = ()=>{ movedCount=0; $('m-list').innerHTML=''; $('m-count').textContent='0 moved'; startScan('reader2', handleMove); };
+$('move-stop').onclick = stopScan;
+
+// Library
+function renderLib(){
+  const q = $('q').value.toLowerCase();
+  const rows = books.filter(b=>(b.title+' '+b.author+' '+b.location).toLowerCase().includes(q)).slice(0,200);
+  $('lib-list').innerHTML = rows.map(b=>`<div class="row"><strong>${esc(b.title)}</strong><br><small>${esc(b.author)}, ${esc(b.location)}${b.lentTo?' (lent to '+esc(b.lentTo)+')':''}</small></div>`).join('') || '<p>No books yet.</p>';
+}
+$('q').oninput = renderLib;
+
+// Settings
+$('s-url').value = store.get('url'); $('s-token').value = store.get('token');
+$('s-save').onclick = async ()=>{
+  store.set('url',$('s-url').value.trim()); store.set('token',$('s-token').value.trim());
+  try{ await refresh(); say('Connected. '+books.length+' books found.'); }catch(e){ say(e.message,true); }
+};
+$('s-addloc').onclick = async ()=>{
+  const n = $('s-newloc').value.trim(); if(!n) return;
+  try{ await api({action:'addLocation', name:n}); $('s-newloc').value=''; await refresh(); say('Added location: '+n); }catch(e){ say(e.message,true); }
+};
+if(store.get('url')) refresh().catch(e=>say(e.message,true)); else say('Open Settings and add your web app URL and password.');
+</script>
+</body>
+</html>
