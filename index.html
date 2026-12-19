@@ -41,6 +41,7 @@ ul{padding-left:18px;margin:6px 0}
   <button role="tab" data-t="set" aria-selected="false">Settings</button>
 </nav>
 <div id="status" class="msg hide"></div>
+<div id="zoomwrap" class="hide"><label for="zoom">Camera zoom</label><input id="zoom" type="range"></div>
 
 <section id="t-add">
   <div id="reader"></div>
@@ -83,6 +84,7 @@ ul{padding-left:18px;margin:6px 0}
   <input id="s-newloc" placeholder="e.g. Loft, Box 3">
   <button class="btn alt" id="s-addloc">Add location</button>
 </section>
+<p style="color:var(--mute);font-size:13px;text-align:center;margin-top:30px">Version 3</p>
 </main>
 
 <script>
@@ -137,9 +139,22 @@ async function startScan(elId, onCode){
       lastCode = code; lastTime = now;
       onCode(code);
     }, ()=>{});
+    setupZoom();
   }catch(e){ say('Camera would not start: '+e+'. Check camera permission for this site.', true); scanner=null; }
 }
-async function stopScan(){ if(scanner){ try{ await scanner.stop(); scanner.clear(); }catch(e){} scanner=null; } }
+function setupZoom(){
+  const wrap=$('zoomwrap');
+  try{
+    const z = scanner.getRunningTrackCameraCapabilities().zoomFeature();
+    if(!z.isSupported()){ wrap.classList.add('hide'); say('Camera zoom is not available in this browser.', true); return; }
+    const sl=$('zoom'); sl.min=z.min(); sl.max=z.max(); sl.step=z.step()||0.1;
+    const start=Math.min(z.max(), Math.max(z.min(), 2));
+    sl.value=start; z.apply(start);
+    sl.oninput=()=>z.apply(Number(sl.value));
+    wrap.classList.remove('hide');
+  }catch(e){ wrap.classList.add('hide'); say('Camera zoom is not available in this browser.', true); }
+}
+async function stopScan(){ $('zoomwrap').classList.add('hide'); if(scanner){ try{ await scanner.stop(); scanner.clear(); }catch(e){} scanner=null; } }
 
 // Add flow
 async function lookup(isbn){
